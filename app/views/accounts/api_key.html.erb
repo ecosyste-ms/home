@@ -45,6 +45,11 @@
             <div>
               <code class="font-monospace"><%= api_key.key_prefix %>••••••••••••••••••••••••</code>
             </div>
+            <% if api_key.gateway_mismatch? %>
+              <div class="alert alert-warning mt-3 mb-0" role="alert">
+                This key does not work because of a bug in how it was created. Revoke it and create a new one.
+              </div>
+            <% end %>
           </div>
         <% end %>
       <% else %>
