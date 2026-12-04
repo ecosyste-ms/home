@@ -62,6 +62,14 @@ class AccountsControllerTest < ActionDispatch::IntegrationTest
     assert_select 'h1'
   end
 
+  test 'api key page says how to send the key' do
+    login_as(@account)
+    get api_key_account_path
+    assert_response :success
+    assert_select 'code', text: 'X-API-Key'
+    assert_select 'code', text: 'apikey', count: 2
+  end
+
   test 'api key page shows empty state' do
     login_as(@account)
     get api_key_account_path
