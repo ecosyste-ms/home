@@ -6,16 +6,18 @@
       <p style="max-width: 880px;">All APIs follow OpenAPI 3.0.1 specifications and are available under CC-BY-SA-4.0 license. Each service provides both machine-readable specifications and interactive documentation.</p>
       <hr class="my-5"/>
       <div class="col-lg-8 ">
-      <h2>Rate limits and pooling</h2>
-      <p>We split API users into two pools: the polite pool, and the common pool.</p>
-      <p>The polite pool is our priority pool of known users. To access the polite pool you will need to provide an email address so that we can contact you should we need to discuss fair usage and rate limits. 
-      <p>To access the polite pool:</p>
+      <h2>Rate Limits and API Keys</h2>
+      <p>Anonymous use is supported, but it is not advised.</p>
+      <p>The rate limit applied to anonymous requests is the same as the free rate limit (see <a href='/pricing'>Pricing</a>). To avoid further rate limiting users should identify themselves by</p>
         <ul>
-          <li>Add <code>mailto=you@example.com</code> as a parameter to your API request, or</li>
-          <li>Add <code>mailto:you@exmaple.com</code> somewhere in your user-agent request header, or</li>
-          <li>Configure your <a href="https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/From"><code>from</code> request header</a>.</li>
+          <li>Sending your API key with each request in an <code>X-API-Key</code> or <code>apikey</code> header, or <code>apikey</code> query parameter, or</li>
+          <li>Adding <code>mailto=you@example.com</code> as a parameter to your API request, or</li>
+          <li>Adding <code>mailto:you@exmaple.com</code> somewhere in your user-agent request header, or</li>
+          <li>Configuring your <a href="https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/From"><code>from</code> request header</a>.</li>
         </ul>
-      <p>The common pool is for everyone else. It will have less consistent response times, especially during peak periods so that we can prioritise polite requests more easily.</p>
+      <p>To create an API key <a href='/login'>create an account and/or login</a>, select API Key from the navigation menu and click 'Create an API Key'. Send your key with each request in an <code>X-API-Key</code> or <code>apikey</code>code> header, or as an <code>apikey</code> query parameter.</p>
+      <p>To increase your rate limit upgrade to a <a href='pricing'>paid plan</a>. Users <i>must</i> use an API key when accessing
+       a paid plan</p> 
       <hr class="my-5"/>
       <div class="mb-4">
         <h2>Root OpenAPI Specification</h2>
