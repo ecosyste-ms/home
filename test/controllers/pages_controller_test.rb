@@ -36,7 +36,7 @@ class PagesControllerTest < ActionDispatch::IntegrationTest
     get '/api'
     assert_response :success
     assert_select 'title', 'API Documentation - ecosyste.ms | Rate Limits & OpenAPI Specs'
-    assert_select 'meta[name="description"][content="RESTful APIs with OpenAPI 3.0.1 specs for package ecosystem data. Polite pool access with email authentication, consistent JSON responses, and CC-BY-SA-4.0 licensing."]'
+    assert_select 'meta[name="description"][content="RESTful APIs with OpenAPI 3.0.1 specs for package ecosystem data. JSON responses and CC-BY-SA-4.0 licensing."]'
   end
 
   test 'renders pricing page' do
