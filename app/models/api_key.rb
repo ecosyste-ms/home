@@ -25,6 +25,11 @@ class ApiKey < ApplicationRecord
     expires_at.present? && expires_at <= Time.current
   end
 
+  # True when the gateway consumer was created from a different key than the one stored here
+  def gateway_mismatch?
+    apisix_consumer_id.present? && apisix_consumer_id != key_prefix
+  end
+
   def revoke!
     update(revoked_at: Time.current)
   end

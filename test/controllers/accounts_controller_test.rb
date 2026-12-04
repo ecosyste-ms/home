@@ -69,6 +69,29 @@ class AccountsControllerTest < ActionDispatch::IntegrationTest
     assert_select 'p', text: /don't have any API keys yet/
   end
 
+  test 'api key page warns about a key that does not match its gateway consumer' do
+    api_key = @account.api_keys.build(name: 'Broken Key', apisix_consumer_id: 'otherpfx')
+    api_key.send(:generate_key)
+    api_key.save!
+
+    login_as(@account)
+    get api_key_account_path
+    assert_response :success
+    assert_select '.alert-warning', text: /Revoke it and create a new one/
+  end
+
+  test 'api key page shows no warning for a key that matches its gateway consumer' do
+    api_key = @account.api_keys.build(name: 'Working Key')
+    api_key.send(:generate_key)
+    api_key.save!
+    api_key.update!(apisix_consumer_id: api_key.key_prefix)
+
+    login_as(@account)
+    get api_key_account_path
+    assert_response :success
+    assert_select '.alert-warning', count: 0
+  end
+
   test 'renders billing page' do
     login_as(@account)
     get billing_account_path
