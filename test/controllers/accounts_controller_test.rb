@@ -70,6 +70,19 @@ class AccountsControllerTest < ActionDispatch::IntegrationTest
     assert_select 'code', text: 'apikey', count: 2
   end
 
+  test 'api key page lists a key without a usage label' do
+    api_key = @account.api_keys.build(name: 'Listed Key')
+    api_key.send(:generate_key)
+    api_key.save!
+
+    login_as(@account)
+    get api_key_account_path
+    assert_response :success
+    assert_select 'h2', text: 'Listed Key'
+    assert_select 'p', text: /Created/
+    assert_select 'p', text: /Never used|Last used/, count: 0
+  end
+
   test 'api key page shows empty state' do
     login_as(@account)
     get api_key_account_path
