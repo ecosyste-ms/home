@@ -33,11 +33,6 @@
                 <h2 class="h5 mb-1"><%= api_key.name %></h2>
                 <p class="text-muted small mb-2">
                   Created <%= api_key.created_at.strftime('%B %d, %Y') %>
-                  <% if api_key.last_used_at %>
-                    • Last used <%= time_ago_in_words(api_key.last_used_at) %> ago
-                  <% else %>
-                    • Never used
-                  <% end %>
                 </p>
               </div>
               <%= button_to 'Revoke', revoke_api_key_account_path(api_key_id: api_key.id), method: :delete, class: 'btn btn-sm btn-outline-danger', data: { confirm: 'Are you sure you want to revoke this API key?' } %>
