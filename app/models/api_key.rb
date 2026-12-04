@@ -47,6 +47,8 @@ class ApiKey < ApplicationRecord
   private
 
   def generate_key
+    return if raw_key.present?
+
     # Generate a random API key (32 characters)
     self.raw_key = SecureRandom.alphanumeric(32)
     self.key_prefix = raw_key[0, 8]
