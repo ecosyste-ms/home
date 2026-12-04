@@ -210,6 +210,23 @@ class AccountsControllerTest < ActionDispatch::IntegrationTest
     assert_equal 'test_consumer_id', api_key.apisix_consumer_id
   end
 
+  test 'create_api_key shows the user the same key it sends to APISIX' do
+    login_as(@account)
+
+    sent = {}
+    service_mock = mock('apisix_service')
+    service_mock.expects(:create_consumer).with { |**args| sent.merge!(args) }.returns('test_consumer_id')
+    ApisixStubService.expects(:new).returns(service_mock)
+
+    post create_api_key_account_path, params: { name: 'My API Key' }
+
+    shown = flash[:new_api_key]
+    api_key = @account.api_keys.last
+    assert_equal sent[:api_key], shown
+    assert_equal sent[:consumer_name], api_key.key_prefix
+    assert_equal api_key, ApiKey.authenticate(shown)
+  end
+
   test 'create_api_key auto-generates name if not provided' do
     login_as(@account)
 
