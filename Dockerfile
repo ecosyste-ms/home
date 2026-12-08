@@ -44,5 +44,10 @@ COPY . $APP_ROOT
 # This is done to include assets in production images on Dockerhub.
 RUN bundle exec rake assets:precompile
 
+RUN adduser -D app \
+ && mkdir -p tmp/pids log \
+ && chown -R app tmp log db/schema.rb
+USER app
+
 # Startup
 CMD ["bin/docker-start"]
