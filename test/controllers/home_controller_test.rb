@@ -7,6 +7,13 @@ class HomeControllerTest < ActionDispatch::IntegrationTest
     assert_template 'home/index'
   end
 
+  test 'embeds site logos as inline SVGs' do
+    get root_path
+    assert_response :success
+
+    assert_select 'a.site-logo svg[aria-hidden="true"]', count: 2
+  end
+
   test 'renders service links without surrounding whitespace' do
     get root_path
     assert_response :success
