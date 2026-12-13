@@ -17,6 +17,7 @@ class Stat
     'million' => 1_000_000, 'm' => 1_000_000,
     'billion' => 1_000_000_000, 'b' => 1_000_000_000
   }
+  UNIT = /(?:#{MULTIPLIERS.keys.join('|')})\b/i
 
   def self.fetch_all
     stats = {}
@@ -55,7 +56,7 @@ class Stat
     end
 
     doc.css('p, div, span').each do |node|
-      node.text.scan(/([A-Z][\w ]+?):\s*([\d,]+)/) do |label, num|
+      node.text.scan(/([A-Z][\w ]+?):\s*([\d,]+(?:(?:\.\d+)?\s*#{UNIT})?)/) do |label, num|
         stats[label.strip] ||= parse_number(num)
       end
     end
@@ -65,7 +66,7 @@ class Stat
 
   def self.parse_number(text)
     text = text.strip
-    if text =~ /\A([\d,.]+)\s*(thousand|million|billion|k|m|b)\b/i
+    if text =~ /\A([\d,.]+)\s*(#{UNIT})/
       ($1.delete(',').to_f * MULTIPLIERS[$2.downcase]).to_i
     elsif text =~ /\A[\d,]+\z/
       text.delete(',').to_i

@@ -53,6 +53,15 @@ class StatTest < ActiveSupport::TestCase
     assert_equal 907_830_556, stats['Commits counted']
   end
 
+  test 'parse reads humanized counts in plain text' do
+    html = '<div>Repositories indexed: 7.1 Million - Commits counted: 1.2 billion</div><p>Total Funders: 29.7k</p>'
+
+    stats = Stat.parse(html)
+    assert_equal 7_100_000, stats['Repositories indexed']
+    assert_equal 1_200_000_000, stats['Commits counted']
+    assert_equal 29_700, stats['Total Funders']
+  end
+
   test 'parse ignores non-numeric card titles' do
     html = <<~HTML
       <div class="card-body">
