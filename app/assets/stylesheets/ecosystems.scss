@@ -410,18 +410,19 @@ body {
   line-height: 0;
   color: transparent;
 
-  background-image: asset-url('ecosystems-logo.svg');
-  background-position: center;
-  background-repeat: no-repeat;
-  background-size: contain;
   display: inline-block;
 
   width: 155px;
   height: 30px;
 }
 
+.site-logo svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
 .site-logo--white {
-	background-image: asset-url('ecosystems-logo-white.svg');
   width: 246px;
   height: 50px;
 }
