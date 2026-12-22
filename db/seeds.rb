@@ -22,7 +22,7 @@ upsert_plan(
   description: 'For small-scale projects and hobbyists looking to add ecosystems data to their project',
   metadata: {
     tagline: 'For small-scale projects and hobbyists looking to add ecosystems data to their project',
-    access_type: 'Common or polite pools',
+    access_type: 'API Key',
     priority: 'Standard',
     support_level: 'Community',
     sla_level: 'None',

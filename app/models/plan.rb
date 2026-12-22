@@ -18,7 +18,7 @@ class Plan < ApplicationRecord
 
   store_accessor :metadata,
     :tagline,            # short blurb
-    :access_type,        # "Common or polite pools" | "API Key"
+    :access_type,        # always "API Key"
     :priority,           # "Standard" | "High priority"
     :support_level,      # "Community" | "Priority"
     :sla_level,          # "None" | "Standard" | "Commercial"
