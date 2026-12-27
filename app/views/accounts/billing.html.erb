@@ -18,14 +18,16 @@
                 <strong>Invoice payment</strong> (NET <%= @account.days_until_due || 30 %> terms)
               </p>
 
-              <% if @account.pending_invoice %>
+              <% if (invoice = @account.pending_invoice) %>
                 <div class="alert alert-info mb-2">
-                  <p class="mb-1"><strong>Invoice due:</strong> <%= @account.pending_invoice.due_date.strftime('%b %d, %Y') %></p>
-                  <p class="mb-1"><strong>Amount:</strong> <%= @account.pending_invoice.formatted_amount %></p>
-                  <p class="mb-0"><strong>Status:</strong> <%= @account.pending_invoice.status.titleize %></p>
+                  <% if invoice.due_date %>
+                    <p class="mb-1"><strong>Invoice due:</strong> <%= invoice.due_date.strftime('%b %d, %Y') %></p>
+                  <% end %>
+                  <p class="mb-1"><strong>Amount:</strong> <%= invoice.formatted_amount %></p>
+                  <p class="mb-0"><strong>Status:</strong> <%= invoice.status.titleize %></p>
                 </div>
                 <p class="small">
-                  <a href="<%= @account.pending_invoice.invoice_url %>" target="_blank" class="btn btn-sm btn-primary">Pay Invoice</a>
+                  <a href="<%= invoice.invoice_url %>" target="_blank" class="btn btn-sm btn-primary">Pay Invoice</a>
                 </p>
               <% else %>
                 <p class="text-muted small">No pending invoices</p>
