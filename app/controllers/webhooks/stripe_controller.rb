@@ -118,6 +118,8 @@ module Webhooks
       end
     end
 
+    # Handle both thin and snapshot payloads
+    # Subscription snapshots are verified after locking the local row.
     def fetch_object_if_needed(object, klass)
       if klass == Stripe::Subscription && @event_type != 'customer.subscription.deleted'
         Subscription::WebhookSnapshot.new(object)
