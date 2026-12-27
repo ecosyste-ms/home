@@ -1,4 +1,5 @@
 require 'test_helper'
+require 'webmock/minitest'
 
 module Webhooks
   class StripeControllerTest < ActionDispatch::IntegrationTest
@@ -6,6 +7,52 @@ module Webhooks
       @account = create(:account, stripe_customer_id: 'cus_123')
       @plan = create(:plan, stripe_price_id: 'price_123')
       @subscription = create(:subscription, account: @account, plan: @plan, stripe_subscription_id: 'sub_123')
+    end
+
+    test 'activation updates existing active keys and retries failed gateway writes' do
+      @subscription.update!(status: 'incomplete')
+      login_as(@account)
+      3.times { post create_api_key_account_path }
+      key, revoked, expired = @account.api_keys.order(:id).to_a
+      revoked.revoke!
+      expired.update!(expires_at: 1.day.ago)
+
+      ApisixService.stubs(:for_environment).returns(ApisixService.new)
+      url = "#{ENV.fetch('APISIX_ADMIN_URL', 'http://localhost:9180')}/apisix/admin/consumers/#{key.apisix_consumer_id}"
+      consumer = { value: { plugins: { 'key-auth' => { key: 'original' }, 'limit-count' => { count: 300 } } } }
+      stub_request(:get, url).to_return(body: consumer.to_json)
+      write = stub_request(:put, url).with(body: hash_including(
+        plugins: hash_including('key-auth' => { key: 'original' }, 'limit-count' => hash_including(count: @plan.requests_per_hour))
+      )).to_return({ status: 503 }, { status: 200, body: '{}' })
+
+      event = Stripe::Event.construct_from(
+        id: 'evt_activate', type: 'customer.subscription.updated',
+        data: { object: { object: 'subscription', id: 'sub_123', status: 'active', cancel_at_period_end: false,
+                          items: { data: [{ current_period_start: Time.current.to_i, current_period_end: 1.month.from_now.to_i }] } } }
+      )
+      Stripe::Webhook.stubs(:construct_event).returns(event)
+      post '/webhooks/stripe', params: event.to_json, as: :json
+      assert_response :internal_server_error
+      assert @subscription.reload.active?
+      post '/webhooks/stripe', params: event.to_json, as: :json
+      assert_response :ok
+      assert_requested write, times: 2
+    end
+
+    test 'cancellation restores the account fallback limit' do
+      login_as(@account)
+      post create_api_key_account_path
+      key = @account.api_keys.sole
+      ApisixStubService.any_instance.expects(:update_consumer_rate_limit).with(
+        consumer_name: key.apisix_consumer_id, requests_per_hour: ENV.fetch('DEFAULT_REQUESTS_PER_HOUR', 300).to_i
+      )
+      event = Stripe::Event.construct_from(
+        id: 'evt_cancel', type: 'customer.subscription.deleted',
+        data: { object: { object: 'subscription', id: 'sub_123', ended_at: Time.current.to_i } }
+      )
+      Stripe::Webhook.stubs(:construct_event).returns(event)
+      post '/webhooks/stripe', params: event.to_json, as: :json
+      assert_response :ok
     end
 
     test 'rejects webhooks with invalid signature' do

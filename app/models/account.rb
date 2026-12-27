@@ -29,6 +29,17 @@ class Account < ApplicationRecord
     plan&.requests_per_hour || ENV.fetch('DEFAULT_REQUESTS_PER_HOUR', 300).to_i
   end
 
+  def sync_api_key_limits
+    keys = api_keys.active.where.not(apisix_consumer_id: [nil, ''])
+    return unless keys.exists?
+
+    gateway = ApisixService.for_environment
+    limit = plan_requests
+    keys.find_each do |key|
+      gateway.update_consumer_rate_limit(consumer_name: key.apisix_consumer_id, requests_per_hour: limit)
+    end
+  end
+
   def plan_price
     plan&.price_dollars || 0
   end

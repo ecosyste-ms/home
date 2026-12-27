@@ -81,6 +81,7 @@ module Webhooks
           status: 'canceled',
           ended_at: Time.at(stripe_subscription.ended_at || Time.current.to_i)
         )
+        subscription.account.sync_api_key_limits
         Rails.logger.info "[Stripe Webhook] Canceled subscription #{subscription.id}"
       else
         Rails.logger.warn "[Stripe Webhook] Subscription not found: #{stripe_subscription.id}"
@@ -111,6 +112,7 @@ module Webhooks
 
       if subscription
         subscription.sync_from_stripe(stripe_subscription)
+        subscription.account.sync_api_key_limits
         Rails.logger.info "[Stripe Webhook] Updated subscription #{subscription.id}"
       else
         Rails.logger.warn "[Stripe Webhook] Subscription not found: #{stripe_subscription.id}"

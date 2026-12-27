@@ -12,6 +12,15 @@ class Subscription < ApplicationRecord
   scope :trialing, -> { where(status: 'trialing') }
   scope :current, -> { where(status: ['active', 'trialing']).order(created_at: :desc) }
 
+  after_save_commit :sync_plan_limits, if: :saved_change_to_plan_id?
+
+  def sync_plan_limits
+    account.sync_api_key_limits if active? || trialing?
+  rescue ApisixService::ApisixError, ApisixStubService::ApisixError => e
+    # A gateway failure must not turn a completed payment into a failed checkout.
+    Rails.logger.error "Failed to sync API key limits for account #{account_id}: #{e.class}"
+  end
+
   def trialing?
     status == 'trialing'
   end

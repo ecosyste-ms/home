@@ -94,6 +94,28 @@ class CheckoutControllerTest < ActionDispatch::IntegrationTest
     assert_redirected_to login_path
   end
 
+  test 'an immediately active checkout updates keys issued before purchase' do
+    login_as(@account)
+    post create_api_key_account_path
+    key = @account.api_keys.sole
+    Stripe::Customer.stubs(:create).returns(Stripe::Customer.construct_from(id: 'cus_checkout'))
+    Stripe::PaymentMethod.stubs(:attach).returns(Stripe::PaymentMethod.construct_from(
+      id: 'pm_checkout', type: 'card', card: { brand: 'visa', last4: '4242', exp_month: 1, exp_year: 2030 }
+    ))
+    Stripe::Customer.stubs(:update)
+    Stripe::Subscription.stubs(:create).returns(Stripe::Subscription.construct_from(
+      id: 'sub_checkout', status: 'active', cancel_at_period_end: false, latest_invoice: nil,
+      items: { data: [{ current_period_start: Time.current.to_i, current_period_end: 1.month.from_now.to_i }] }
+    ))
+    ApisixStubService.any_instance.expects(:update_consumer_rate_limit).with(
+      consumer_name: key.apisix_consumer_id, requests_per_hour: @plan.requests_per_hour
+    )
+
+    post create_checkout_path(@plan), params: { payment_method_id: 'pm_checkout' }, as: :json
+    assert_response :success
+    assert_equal @plan, @account.plan
+  end
+
   test 'success renders page with plan info' do
     subscription = create(:subscription, account: @account, plan: @plan, status: 'active')
     login_as(@account)
