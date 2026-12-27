@@ -60,7 +60,31 @@ class Subscription < ApplicationRecord
   end
 
   def sync_from_stripe(stripe_subscription)
-    update!(self.class.stripe_attributes(stripe_subscription))
+    price_id = self.class.item_price_id(stripe_subscription)
+    if price_id.present? && price_id != stripe_price_id
+      # Webhooks can arrive out of order. Verify a price change before switching plans.
+      stripe_subscription = Stripe::Subscription.retrieve(stripe_subscription_id)
+      price_id = self.class.item_price_id(stripe_subscription)
+    end
+
+    attributes = self.class.stripe_attributes(stripe_subscription)
+    if price_id.present?
+      matching_plan = Plan.find_by(stripe_price_id: price_id)
+      if matching_plan
+        attributes.merge!(plan: matching_plan, stripe_price_id: price_id)
+      elsif price_id != stripe_price_id
+        Rails.logger.warn "No local plan for Stripe price #{price_id} on subscription #{id}"
+      end
+    end
+    update!(attributes)
+  end
+
+  def self.item_price_id(stripe_subscription)
+    items = stripe_subscription.items&.data
+    return unless items&.one?
+
+    price = items.first.try(:price)
+    price.is_a?(String) ? price : price&.id
   end
 
   def self.stripe_attributes(stripe_subscription)

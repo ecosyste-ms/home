@@ -153,6 +153,61 @@ module Webhooks
       assert_response :ok
     end
 
+    test 'a changed subscription price updates the plan shown to the customer' do
+      new_plan = create(:plan, :enterprise, stripe_price_id: 'price_enterprise')
+      @subscription.update!(stripe_price_id: @plan.stripe_price_id)
+      change = subscription_event(new_plan.stripe_price_id)
+      Stripe::Subscription.expects(:retrieve).with('sub_123').returns(change.data.object)
+      Stripe::Webhook.stubs(:construct_event).returns(change)
+
+      post '/webhooks/stripe', params: change.to_json, as: :json
+      assert_response :ok
+      assert_equal new_plan.stripe_price_id, @subscription.reload.stripe_price_id
+      assert_equal new_plan, @account.plan
+      login_as(@account)
+      get plan_account_path
+      assert_select '.well h3', text: new_plan.name
+    end
+
+    test 'a late webhook cannot revert the current price' do
+      previous = create(:plan, :enterprise, stripe_price_id: 'price_old')
+      @subscription.update!(stripe_price_id: @plan.stripe_price_id)
+      late = subscription_event(previous.stripe_price_id)
+      Stripe::Webhook.stubs(:construct_event).returns(late)
+      Stripe::Subscription.expects(:retrieve).with('sub_123').returns(subscription_event(@plan.stripe_price_id).data.object)
+
+      post '/webhooks/stripe', params: late.to_json, as: :json
+      assert_response :ok
+      assert_equal @plan, @subscription.reload.plan
+      assert_equal @plan.stripe_price_id, @subscription.stripe_price_id
+    end
+
+    test 'an unknown price preserves the plan while syncing cancellation' do
+      @subscription.update!(stripe_price_id: @plan.stripe_price_id)
+      event = subscription_event('price_unknown', canceling: true)
+      Stripe::Webhook.stubs(:construct_event).returns(event)
+      Stripe::Subscription.expects(:retrieve).with('sub_123').returns(event.data.object)
+
+      post '/webhooks/stripe', params: event.to_json, as: :json
+      assert_response :ok
+      assert @subscription.reload.canceling?
+      assert_equal @plan, @subscription.plan
+      assert_equal @plan.stripe_price_id, @subscription.stripe_price_id
+    end
+
+    def subscription_event(price_id, canceling: false)
+      Stripe::Event.construct_from(
+        id: 'evt_price', type: 'customer.subscription.updated',
+        data: { object: {
+          object: 'subscription', id: 'sub_123', status: 'active', cancel_at_period_end: canceling,
+          items: { object: 'list', data: [{
+            object: 'subscription_item', price: { object: 'price', id: price_id },
+            current_period_start: Time.current.to_i, current_period_end: 1.month.from_now.to_i
+          }] }
+        } }
+      )
+    end
+
     test 'handles customer.subscription.deleted event' do
       stripe_subscription = mock('subscription')
       stripe_subscription.stubs(:id).returns('sub_123')
