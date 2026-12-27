@@ -23,9 +23,10 @@ module Webhooks
       end
 
       # Store the event in database for audit trail
+      @event_type = event.type
       stripe_event = StripeEvent.find_or_initialize_by(event_id: event.id)
       stripe_event.assign_attributes(
-        event_type: event.type,
+        event_type: @event_type,
         data: event.to_hash
       )
       stripe_event.save!
@@ -117,17 +118,11 @@ module Webhooks
       end
     end
 
-    # Handle both thin and snapshot payloads
-    # If object is just an ID string, fetch the full object from Stripe
     def fetch_object_if_needed(object, klass)
-      if object.is_a?(String)
-        Rails.logger.info "[Stripe Webhook] Thin payload detected, fetching #{klass.name} #{object}"
-        # Expand items for subscriptions to get billing period data (API 2025+)
-        if klass == Stripe::Subscription
-          klass.retrieve(object, expand: ['items.data'])
-        else
-          klass.retrieve(object)
-        end
+      if klass == Stripe::Subscription && @event_type != 'customer.subscription.deleted'
+        Subscription::WebhookSnapshot.new(object)
+      elsif object.is_a?(String)
+        klass.retrieve(object)
       else
         object
       end

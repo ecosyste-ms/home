@@ -156,13 +156,15 @@ module Webhooks
     test 'a changed subscription price updates the plan shown to the customer' do
       new_plan = create(:plan, :enterprise, stripe_price_id: 'price_enterprise')
       @subscription.update!(stripe_price_id: @plan.stripe_price_id)
-      change = subscription_event(new_plan.stripe_price_id)
-      Stripe::Subscription.expects(:retrieve).with('sub_123').returns(change.data.object)
+      change = subscription_event(new_plan.stripe_price_id, canceling: true)
+      current = subscription_event(new_plan.stripe_price_id)
+      Stripe::Subscription.expects(:retrieve).with('sub_123').returns(current.data.object)
       Stripe::Webhook.stubs(:construct_event).returns(change)
 
       post '/webhooks/stripe', params: change.to_json, as: :json
       assert_response :ok
       assert_equal new_plan.stripe_price_id, @subscription.reload.stripe_price_id
+      assert_not @subscription.canceling?
       assert_equal new_plan, @account.plan
       login_as(@account)
       get plan_account_path
@@ -195,14 +197,89 @@ module Webhooks
       assert_equal @plan.stripe_price_id, @subscription.stripe_price_id
     end
 
-    def subscription_event(price_id, canceling: false)
+    test 'a delayed same-price update cannot reactivate a deleted subscription' do
+      @subscription.update!(stripe_price_id: @plan.stripe_price_id)
+      deleted = Stripe::Event.construct_from(
+        id: 'evt_deleted', type: 'customer.subscription.deleted',
+        data: { object: { object: 'subscription', id: 'sub_123', ended_at: Time.current.to_i } }
+      )
+      late = subscription_event(@plan.stripe_price_id)
+      Stripe::Webhook.stubs(:construct_event).returns(deleted, late)
+      Stripe::Subscription.expects(:retrieve).never
+      [deleted, late].each do |event|
+        post '/webhooks/stripe', params: event.to_json, as: :json
+        assert_response :ok
+      end
+      assert @subscription.reload.canceled?
+      assert_nil @account.plan
+    end
+
+    test 'a stale creation event cannot undo a scheduled cancellation at the same price' do
+      @subscription.update!(stripe_price_id: @plan.stripe_price_id, cancel_at_period_end: true)
+      event = subscription_event(@plan.stripe_price_id, type: 'customer.subscription.created')
+      current = subscription_event(@plan.stripe_price_id, canceling: true)
+      Stripe::Subscription.expects(:retrieve).with('sub_123').returns(current.data.object)
+      Stripe::Webhook.stubs(:construct_event).returns(event)
+      post '/webhooks/stripe', params: event.to_json, as: :json
+      assert_response :ok
+      assert @subscription.reload.canceling?
+    end
+
+    test 'unchanged and unmapped prices do not trigger a lookup or reassign a local plan' do
+      local = create(:plan, :enterprise)
+      @subscription.update!(plan: local, stripe_price_id: @plan.stripe_price_id)
+      Stripe::Subscription.expects(:retrieve).never
+      [@plan.stripe_price_id, 'price_unknown'].each do |price|
+        event = subscription_event(price)
+        Stripe::Webhook.stubs(:construct_event).returns(event)
+        post '/webhooks/stripe', params: event.to_json, as: :json
+        assert_response :ok
+        assert_equal local, @subscription.reload.plan
+        assert_equal @plan.stripe_price_id, @subscription.stripe_price_id
+      end
+    end
+
+    test 'an ID-only delivery retrieves once and keeps the plan for multiple items' do
+      @subscription.update!(stripe_price_id: @plan.stripe_price_id)
+      other = create(:plan, :enterprise, stripe_price_id: 'price_other')
+      current = subscription_event(other.stripe_price_id, canceling: true).data.object
+      current.items.data << subscription_event(@plan.stripe_price_id).data.object.items.data.first
+      event = Stripe::Event.construct_from(id: 'evt_thin', type: 'customer.subscription.updated', data: { object: 'sub_123' })
+      Stripe::Webhook.stubs(:construct_event).returns(event)
+      Stripe::Subscription.expects(:retrieve).with('sub_123').once.returns(current)
+
+      post '/webhooks/stripe', params: event.to_json, as: :json
+      assert_response :ok
+      assert @subscription.reload.canceling?
+      assert_equal @plan, @subscription.plan
+      assert_equal @plan.stripe_price_id, @subscription.stripe_price_id
+    end
+
+    test 'Stripe failure leaves the subscription unchanged until retry' do
+      new_plan = create(:plan, :enterprise, stripe_price_id: 'price_enterprise')
+      @subscription.update!(stripe_price_id: @plan.stripe_price_id)
+      event = subscription_event(new_plan.stripe_price_id, canceling: true)
+      Stripe::Webhook.stubs(:construct_event).returns(event)
+      Stripe::Subscription.expects(:retrieve).twice.raises(Stripe::APIConnectionError.new('offline')).then.returns(event.data.object)
+      post '/webhooks/stripe', params: event.to_json, as: :json
+      assert_response :internal_server_error
+      assert StripeEvent.find_by!(event_id: event.id).failed?
+      assert_not @subscription.reload.canceling?
+      assert_equal @plan, @subscription.plan
+      post '/webhooks/stripe', params: event.to_json, as: :json
+      assert_response :ok
+      assert_equal new_plan, @subscription.reload.plan
+      assert @subscription.canceling?
+    end
+
+    def subscription_event(price_id, canceling: false, type: 'customer.subscription.updated')
       Stripe::Event.construct_from(
-        id: 'evt_price', type: 'customer.subscription.updated',
+        id: "evt_#{price_id}", type: type,
         data: { object: {
           object: 'subscription', id: 'sub_123', status: 'active', cancel_at_period_end: canceling,
           items: { object: 'list', data: [{
             object: 'subscription_item', price: { object: 'price', id: price_id },
-            current_period_start: Time.current.to_i, current_period_end: 1.month.from_now.to_i
+            current_period_start: @subscription.current_period_start.to_i, current_period_end: @subscription.current_period_end.to_i
           }] }
         } }
       )

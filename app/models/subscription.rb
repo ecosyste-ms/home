@@ -59,24 +59,46 @@ class Subscription < ApplicationRecord
     update(cancel_at_period_end: false, canceled_at: nil) if canceling?
   end
 
-  def sync_from_stripe(stripe_subscription)
-    price_id = self.class.item_price_id(stripe_subscription)
-    if price_id.present? && price_id != stripe_price_id
-      # Webhooks can arrive out of order. Verify a price change before switching plans.
-      stripe_subscription = Stripe::Subscription.retrieve(stripe_subscription_id)
-      price_id = self.class.item_price_id(stripe_subscription)
+  WebhookSnapshot = Data.define(:object) do
+    def id
+      object.is_a?(String) ? object : object.id
     end
+  end
 
-    attributes = self.class.stripe_attributes(stripe_subscription)
-    if price_id.present?
-      matching_plan = Plan.find_by(stripe_price_id: price_id)
-      if matching_plan
-        attributes.merge!(plan: matching_plan, stripe_price_id: price_id)
-      elsif price_id != stripe_price_id
-        Rails.logger.warn "No local plan for Stripe price #{price_id} on subscription #{id}"
+  def sync_from_stripe(source)
+    with_lock do
+      next if canceled? || status == 'incomplete_expired'
+
+      remote = source
+      if source.is_a?(WebhookSnapshot)
+        next unless source.object.is_a?(String) || snapshot_changed?(source.object)
+
+        # Overlapping deliveries must read Stripe in the same order they save.
+        remote = Stripe::Subscription.retrieve(stripe_subscription_id)
       end
+      update!(self.class.stripe_attributes(remote).merge(plan_attributes(remote)))
     end
-    update!(attributes)
+  end
+
+  def snapshot_changed?(snapshot)
+    price_id = self.class.item_price_id(snapshot)
+    return true if price_id.present? && price_id != stripe_price_id && Plan.exists?(stripe_price_id: price_id)
+
+    self.class.stripe_attributes(snapshot).any? do |field, value|
+      stored = self[field]
+      value.is_a?(Time) && stored ? stored.to_i != value.to_i : stored != value
+    end
+  end
+
+  def plan_attributes(remote)
+    price_id = self.class.item_price_id(remote)
+    return {} if price_id.blank? || price_id == stripe_price_id
+
+    matching_plan = Plan.find_by(stripe_price_id: price_id)
+    return { plan: matching_plan, stripe_price_id: price_id } if matching_plan
+
+    Rails.logger.warn "No local plan for Stripe price #{price_id} on subscription #{id}"
+    {}
   end
 
   def self.item_price_id(stripe_subscription)
