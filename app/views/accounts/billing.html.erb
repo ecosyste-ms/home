@@ -26,9 +26,11 @@
                   <p class="mb-1"><strong>Amount:</strong> <%= invoice.formatted_amount %></p>
                   <p class="mb-0"><strong>Status:</strong> <%= invoice.status.titleize %></p>
                 </div>
-                <p class="small">
-                  <a href="<%= invoice.invoice_url %>" target="_blank" class="btn btn-sm btn-primary">Pay Invoice</a>
-                </p>
+                <% if invoice.hosted_invoice_url.present? %>
+                  <p class="small">
+                    <a href="<%= invoice.hosted_invoice_url %>" target="_blank" class="btn btn-sm btn-primary">Pay Invoice</a>
+                  </p>
+                <% end %>
               <% else %>
                 <p class="text-muted small">No pending invoices</p>
               <% end %>

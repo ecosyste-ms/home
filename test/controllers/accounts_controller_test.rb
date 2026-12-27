@@ -136,7 +136,19 @@ class AccountsControllerTest < ActionDispatch::IntegrationTest
 
     invoice.update!(due_date: Date.new(2027, 1, 15))
     get billing_account_path
+    assert_response :success
     assert_select 'p', text: /Invoice due: Jan 15, 2027/
+  end
+
+  test 'billing shows a draft invoice without a payment link when no hosted URL is available' do
+    login_as(@account)
+    @account.update!(collection_method: 'send_invoice')
+    create(:invoice, account: @account, status: 'draft', due_date: nil, hosted_invoice_url: nil)
+
+    get billing_account_path
+    assert_response :success
+    assert_select '.alert-info', text: /Status: Draft/
+    assert_select 'a', text: 'Pay Invoice', count: 0
   end
 
   test 'billing page shows empty billing history' do
