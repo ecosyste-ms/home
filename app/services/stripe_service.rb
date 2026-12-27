@@ -27,6 +27,43 @@ class StripeService
     raise StripeError, 'Plan is required' unless plan
     raise StripeError, 'Plan must have a Stripe price ID' unless plan.stripe_price_id.present?
 
+    @account.with_lock do
+      if billable_subscriptions.exists?
+        raise StripeError, 'You already have a subscription. Check your plan before continuing.'
+      end
+
+      pending = @account.subscriptions.where(status: 'incomplete').order(created_at: :desc).first
+      if pending
+        resume_subscription(pending, plan)
+      else
+        start_subscription(plan, payment_method_id)
+      end
+    end
+  rescue Stripe::StripeError => e
+    raise StripeError, e.message
+  end
+
+  def resume_subscription(subscription, plan)
+    remote = Stripe::Subscription.retrieve(
+      id: subscription.stripe_subscription_id, expand: ['latest_invoice.confirmation_secret']
+    )
+    unless remote.status == 'incomplete' && subscription.plan_id == plan.id
+      raise StripeError, 'A previous checkout is pending. Please check your plan before continuing.'
+    end
+
+    secret = remote.latest_invoice&.confirmation_secret&.client_secret
+    raise StripeError, 'Payment is still processing. Please try again later.' unless secret
+
+    { subscription: subscription, client_secret: secret }
+  end
+
+  def billable_subscriptions
+    @account.subscriptions.joins(:plan)
+      .where(status: %w[active trialing past_due unpaid])
+      .where('plans.price_cents > 0 OR subscriptions.stripe_subscription_id IS NOT NULL')
+  end
+
+  def start_subscription(plan, payment_method_id)
     customer = create_or_retrieve_customer
 
     # Attach payment method to customer
@@ -67,9 +104,6 @@ class StripeService
       subscription: subscription,
       client_secret: stripe_subscription.latest_invoice&.confirmation_secret&.client_secret
     }
-  rescue Stripe::StripeError => e
-    Rails.logger.error "[StripeService] Error creating subscription: #{e.message}"
-    raise StripeError, e.message
   end
 
   # Cancel a subscription
@@ -94,7 +128,20 @@ class StripeService
     raise StripeError, e.message
   end
 
-  # Update subscription to a new plan
+  def change_plan(plan)
+    @account.with_lock do
+      subscription = billable_subscriptions.sole
+      unless subscription.active? || subscription.trialing?
+        raise StripeError, 'Please resolve your outstanding bill before changing plans.'
+      end
+      raise StripeError, 'You are already subscribed to this plan.' if subscription.plan_id == plan.id
+
+      update_subscription(subscription, plan)
+    end
+  rescue ActiveRecord::RecordNotFound, ActiveRecord::SoleRecordExceeded
+    raise StripeError, 'Could not identify a single subscription to change. Please contact support.'
+  end
+
   def update_subscription(subscription, new_plan)
     raise StripeError, 'Subscription is required' unless subscription
     raise StripeError, 'New plan is required' unless new_plan
@@ -102,22 +149,27 @@ class StripeService
     raise StripeError, 'New plan must have a Stripe price ID' unless new_plan.stripe_price_id.present?
 
     stripe_subscription = Stripe::Subscription.retrieve(subscription.stripe_subscription_id)
+    item = stripe_subscription.items.data.sole
 
     stripe_subscription = Stripe::Subscription.update(
       subscription.stripe_subscription_id,
       items: [{
-        id: stripe_subscription.items.data[0].id,
-        price: new_plan.stripe_price_id
+        id: item.id,
+        price: new_plan.stripe_price_id,
+        quantity: item.quantity
       }],
+      payment_behavior: 'error_if_incomplete',
       proration_behavior: 'create_prorations'
     )
 
-    subscription.update!(
+    subscription.update!(Subscription.stripe_attributes(stripe_subscription).merge(
       plan: new_plan,
       stripe_price_id: new_plan.stripe_price_id
-    )
+    ))
 
     stripe_subscription
+  rescue Enumerable::SoleItemExpectedError
+    raise StripeError, 'Please contact support to change this subscription.'
   rescue Stripe::StripeError => e
     Rails.logger.error "[StripeService] Error updating subscription: #{e.message}"
     raise StripeError, e.message

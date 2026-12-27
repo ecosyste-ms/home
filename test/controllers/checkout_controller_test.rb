@@ -34,6 +34,65 @@ class CheckoutControllerTest < ActionDispatch::IntegrationTest
     assert_redirected_to plan_account_path
   end
 
+  test 'changing paid plans replaces the existing Stripe item and rejects a stale checkout' do
+    login_as(@account)
+    old_plan = create(:plan, :enterprise, stripe_price_id: 'price_old')
+    subscription = create(:subscription, account: @account, plan: old_plan, stripe_subscription_id: 'sub_existing')
+    get checkout_path(@plan)
+    assert_response :success
+    assert_select 'form[action=?] input[value=patch]', checkout_path(@plan)
+    assert_select '#checkout-form', count: 0
+
+    Stripe::Subscription.expects(:create).never
+    Stripe::Subscription.expects(:retrieve).with('sub_existing').returns(
+      Stripe::Subscription.construct_from(items: { data: [{ id: 'si_existing', quantity: 1 }] })
+    )
+    period_end = 15.days.from_now.to_i
+    Stripe::Subscription.expects(:update).with('sub_existing', {
+      items: [{ id: 'si_existing', price: 'price_123', quantity: 1 }],
+      payment_behavior: 'error_if_incomplete', proration_behavior: 'create_prorations'
+    }).returns(Stripe::Subscription.construct_from(
+      status: 'active', cancel_at_period_end: false,
+      items: { data: [{ current_period_start: Time.current.to_i, current_period_end: period_end }] }
+    ))
+
+    assert_no_difference 'Subscription.count' do
+      patch checkout_path(@plan)
+      assert_redirected_to plan_account_path
+      assert_equal @plan, subscription.reload.plan
+      assert_equal period_end, subscription.current_period_end.to_i
+      post create_checkout_path(old_plan), params: { payment_method_id: 'pm_stale' }, as: :json
+      assert_response :unprocessable_content
+    end
+  end
+
+  test 'a declined plan change keeps the original subscription' do
+    login_as(@account)
+    subscription = create(:subscription, account: @account, plan: create(:plan, :enterprise), stripe_subscription_id: 'sub_existing')
+    Stripe::Subscription.expects(:retrieve).returns(
+      Stripe::Subscription.construct_from(items: { data: [{ id: 'si_existing', quantity: 1 }] })
+    )
+    Stripe::Subscription.expects(:update).raises(Stripe::StripeError.new('Payment failed'))
+
+    patch checkout_path(@plan)
+    assert_redirected_to plan_account_path
+    assert_equal 'Payment failed', flash[:alert]
+    assert_equal subscription.plan, @account.plan
+  end
+
+  test 'retrying payment confirms the same incomplete subscription' do
+    login_as(@account)
+    create(:subscription, account: @account, plan: @plan, status: 'incomplete', stripe_subscription_id: 'sub_pending')
+    Stripe::Subscription.expects(:create).never
+    Stripe::Subscription.expects(:retrieve).with(id: 'sub_pending', expand: ['latest_invoice.confirmation_secret']).returns(
+      Stripe::Subscription.construct_from(status: 'incomplete', latest_invoice: { confirmation_secret: { client_secret: 'pi_retry' } })
+    )
+
+    post create_checkout_path(@plan), params: { payment_method_id: 'pm_retry' }, as: :json
+    assert_response :success
+    assert_equal 'pi_retry', response.parsed_body['client_secret']
+  end
+
   test 'create successfully creates subscription' do
     login_as(@account)
 

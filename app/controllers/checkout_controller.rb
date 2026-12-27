@@ -1,6 +1,6 @@
 class CheckoutController < ApplicationController
   before_action :require_authentication
-  before_action :set_plan, only: [:new, :create]
+  before_action :set_plan, only: [:new, :create, :update]
 
   def success
     @meta_title = "Subscription confirmed - ecosyste.ms"
@@ -10,13 +10,23 @@ class CheckoutController < ApplicationController
 
   def new
     @meta_title = "Checkout - #{@plan.name}"
-    @current_plan = current_account.plan
+    subscription = current_account.current_subscription
+    @current_plan = subscription&.plan
 
     # Redirect if already on this plan
     if @current_plan == @plan
       redirect_to plan_account_path, alert: 'You are already subscribed to this plan.'
       return
     end
+
+    render :change if @current_plan && (!@current_plan.free? || subscription.stripe_subscription_id.present?)
+  end
+
+  def update
+    StripeService.new(current_account).change_plan(@plan)
+    redirect_to plan_account_path, notice: 'Your plan has been updated.'
+  rescue StripeService::StripeError => e
+    redirect_to plan_account_path, alert: e.message
   end
 
   def create

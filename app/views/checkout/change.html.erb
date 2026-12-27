@@ -1,0 +1,13 @@
+<div class="container my-5">
+  <h1>Change plan</h1>
+  <p>
+    Switch from <strong><%= @current_plan.name %></strong> to <strong><%= @plan.name %></strong>
+    for <%= number_to_currency(@plan.price_dollars, unit: "#{@plan.currency.upcase} ") %> per <%= @plan.billing_period %>.
+  </p>
+  <p>
+    The change takes effect immediately. Stripe will adjust your bill for the remaining time
+    in the current period. Changing billing periods may result in a charge today.
+  </p>
+  <%= button_to 'Confirm plan change', checkout_path(@plan), method: :patch, class: 'btn btn-primary' %>
+  <%= link_to 'Keep current plan', plan_account_path, class: 'd-inline-block mt-3' %>
+</div>
