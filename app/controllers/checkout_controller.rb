@@ -10,6 +10,11 @@ class CheckoutController < ApplicationController
 
   def new
     @meta_title = "Checkout - #{@plan.name}"
+    if current_account.billable_subscriptions.where(status: %w[past_due unpaid]).exists?
+      redirect_to billing_account_path, alert: 'Please resolve your outstanding bill before changing plans.'
+      return
+    end
+
     subscription = current_account.current_subscription
     @current_plan = subscription&.plan
 

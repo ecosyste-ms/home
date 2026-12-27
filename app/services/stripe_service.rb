@@ -27,28 +27,71 @@ class StripeService
     raise StripeError, 'Plan is required' unless plan
     raise StripeError, 'Plan must have a Stripe price ID' unless plan.stripe_price_id.present?
 
-    @account.with_lock do
-      if billable_subscriptions.exists?
-        raise StripeError, 'You already have a subscription. Check your plan before continuing.'
-      end
-
-      pending = @account.subscriptions.where(status: 'incomplete').order(created_at: :desc).first
-      if pending
-        resume_subscription(pending, plan)
-      else
-        start_subscription(plan, payment_method_id)
+    # Commit the customer link before attempting payment.
+    if @account.stripe_customer_id.blank?
+      new_customer = @account.with_lock do
+        create_or_retrieve_customer if @account.stripe_customer_id.blank? && !@account.billable_subscriptions.exists?
       end
     end
+
+    result = @account.with_lock do
+      next if @account.billable_subscriptions.exists?
+
+      customer_id = @account.stripe_customer_id
+      pending = reconcile_checkout(new_customer: new_customer.present?)
+      next if @account.billable_subscriptions.exists?
+
+      attach_payment_method(customer_id, payment_method_id)
+      pending ? resume_subscription(pending, plan) : start_subscription(customer_id, plan)
+    end
+    # Keep the status recovered from Stripe even when checkout is rejected.
+    result || raise(StripeError, 'You already have a subscription. Check your plan before continuing.')
   rescue Stripe::StripeError => e
     raise StripeError, e.message
   end
 
-  def resume_subscription(subscription, plan)
-    remote = Stripe::Subscription.retrieve(
-      id: subscription.stripe_subscription_id, expand: ['latest_invoice.confirmation_secret']
+  def reconcile_checkout(new_customer:)
+    pending = @account.subscriptions.where(status: 'incomplete').order(created_at: :desc).first
+    if pending
+      remote = Stripe::Subscription.retrieve(
+        id: pending.stripe_subscription_id, expand: ['latest_invoice.confirmation_secret']
+      )
+      return [pending, remote] if remote.status == 'incomplete'
+
+      pending.sync_from_stripe(remote)
+      return if @account.billable_subscriptions.exists?
+    end
+
+    recover_subscription unless new_customer
+  end
+
+  # A previous Stripe request may have succeeded without a local record.
+  def recover_subscription
+    subscriptions = Stripe::Subscription.list(
+      customer: @account.stripe_customer_id, status: 'all', limit: 100, expand: ['data.latest_invoice.confirmation_secret']
     )
-    unless remote.status == 'incomplete' && subscription.plan_id == plan.id
-      raise StripeError, 'A previous checkout is pending. Please check your plan before continuing.'
+    subscriptions.auto_paging_each do |remote|
+      next if %w[canceled incomplete_expired].include?(remote.status)
+
+      items = remote.items.data
+      plan = Plan.find_by(stripe_price_id: items.first.price.id) if items.one?
+      unless plan && remote.metadata['checkout_account_id'] == @account.id.to_s
+        raise StripeError, 'Please contact support to check your existing subscription.'
+      end
+
+      subscription = save_subscription(remote, plan)
+      return [subscription, remote] if remote.status == 'incomplete'
+      return
+    end
+    nil
+  end
+
+  def resume_subscription(pending, plan)
+    subscription, remote = pending
+    old_price = subscription.stripe_price_id
+    if subscription.plan_id != plan.id || (old_price.present? && old_price != plan.stripe_price_id)
+      cancel_subscription(subscription, immediately: true)
+      return start_subscription(@account.stripe_customer_id, plan)
     end
 
     secret = remote.latest_invoice&.confirmation_secret&.client_secret
@@ -57,53 +100,32 @@ class StripeService
     { subscription: subscription, client_secret: secret }
   end
 
-  def billable_subscriptions
-    @account.subscriptions.joins(:plan)
-      .where(status: %w[active trialing past_due unpaid])
-      .where('plans.price_cents > 0 OR subscriptions.stripe_subscription_id IS NOT NULL')
-  end
-
-  def start_subscription(plan, payment_method_id)
-    customer = create_or_retrieve_customer
-
-    # Attach payment method to customer
-    payment_method = Stripe::PaymentMethod.attach(
-      payment_method_id,
-      { customer: customer.id }
-    )
-
-    # Set as default payment method
-    Stripe::Customer.update(
-      customer.id,
-      invoice_settings: { default_payment_method: payment_method.id }
-    )
-
-    # Create subscription with expanded items for billing period data
-    # Stripe API 2025-03-31: latest_invoice now has confirmation_secret instead of payment_intent
-    stripe_subscription = Stripe::Subscription.create(
-      customer: customer.id,
+  def start_subscription(customer_id, plan)
+    # A new payment method on a retry must not create a new subscription.
+    last_id = @account.subscriptions.maximum(:id) || 0
+    remote = Stripe::Subscription.create({
+      customer: customer_id,
       items: [{ price: plan.stripe_price_id }],
+      metadata: { checkout_account_id: @account.id },
       payment_behavior: 'default_incomplete',
       payment_settings: { save_default_payment_method: 'on_subscription' },
       expand: ['latest_invoice.confirmation_secret', 'items.data']
-    )
+    }, { idempotency_key: "checkout-#{customer_id}-#{last_id}" })
 
-    # Create local subscription record
-    subscription = @account.subscriptions.create!(
-      Subscription.stripe_attributes(stripe_subscription).merge(
+    {
+      subscription: save_subscription(remote, plan),
+      client_secret: remote.latest_invoice&.confirmation_secret&.client_secret
+    }
+  end
+
+  def save_subscription(remote, plan)
+    @account.subscriptions.create!(
+      Subscription.stripe_attributes(remote).merge(
         plan: plan,
-        stripe_subscription_id: stripe_subscription.id,
+        stripe_subscription_id: remote.id,
         stripe_price_id: plan.stripe_price_id
       )
     )
-
-    # Update account with payment method info
-    update_account_payment_method(payment_method)
-
-    {
-      subscription: subscription,
-      client_secret: stripe_subscription.latest_invoice&.confirmation_secret&.client_secret
-    }
   end
 
   # Cancel a subscription
@@ -130,7 +152,7 @@ class StripeService
 
   def change_plan(plan)
     @account.with_lock do
-      subscription = billable_subscriptions.sole
+      subscription = @account.billable_subscriptions.sole
       unless subscription.active? || subscription.trialing?
         raise StripeError, 'Please resolve your outstanding bill before changing plans.'
       end
@@ -194,15 +216,19 @@ class StripeService
   def update_payment_method(payment_method_id)
     raise StripeError, 'Account is required' unless @account
 
-    customer = create_or_retrieve_customer
+    attach_payment_method(create_or_retrieve_customer.id, payment_method_id)
+  rescue Stripe::StripeError => e
+    raise StripeError, e.message
+  end
 
+  def attach_payment_method(customer_id, payment_method_id)
     payment_method = Stripe::PaymentMethod.attach(
       payment_method_id,
-      { customer: customer.id }
+      { customer: customer_id }
     )
 
     Stripe::Customer.update(
-      customer.id,
+      customer_id,
       invoice_settings: { default_payment_method: payment_method.id }
     )
 
