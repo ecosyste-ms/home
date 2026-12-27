@@ -24,7 +24,7 @@
       <div class="well p-3 mb-5">
         <h3><%= @account.plan_name %></h3>
       <% if @account.plan %>
-        <p class="mb-0"><strong><%= number_with_delimiter(@account.plan_requests) %> requests</strong> per hour at <strong>$<%= @account.plan_price %></strong> per <%= @account.plan_billing_period %></p>
+        <p class="mb-0"><strong><%= number_with_delimiter(@account.plan_requests) %> requests</strong> per hour at <strong><%= number_to_currency(@account.plan_price, strip_insignificant_zeros: true) %></strong> per <%= @account.plan_billing_period %></p>
         <p class="small mt-3 mb-0">Billed <%= @account.formatted_billing_period %></p>
       <% else %>
         <p class="mb-0"><strong><%= number_with_delimiter(@account.plan_requests) %> requests</strong> per hour</p>

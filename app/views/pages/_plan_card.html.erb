@@ -24,10 +24,12 @@
     <div class="mt-1 mb-4 mt-auto">
       <% if logged_in? %>
         <% current_plan = current_account.plan %>
-        <% if current_plan == plan || (current_plan.nil? && plan.free?) %>
+        <% if current_plan == plan || (current_plan.nil? && plan.default_free?) %>
           <button class="btn btn-outline-primary rounded-pill" disabled>Your current plan</button>
         <% elsif plan.free? %>
-          <p class="text-muted small mb-0">Contact us to downgrade</p>
+          <% if current_plan && !current_plan.free? %>
+            <p class="text-muted small mb-0">Contact us to downgrade</p>
+          <% end %>
         <% else %>
           <%= link_to "Choose plan", checkout_path(plan), class: "btn btn-primary rounded-pill" %>
         <% end %>

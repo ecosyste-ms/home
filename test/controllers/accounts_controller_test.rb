@@ -62,20 +62,43 @@ class AccountsControllerTest < ActionDispatch::IntegrationTest
       assert_select '.pricing-table__card', text: /Free/ do
         assert_select '.h4', text: '$0'
         assert_select '*', text: 'Your current plan', count: 0
+        assert_select 'p', text: 'Contact us to downgrade'
       end
     end
 
     get account_path
-    assert_select 'p', text: /per hour at .* per year/
+    assert_select 'p', text: /per hour at \$200 per year/
   end
 
-  test 'accounts without a subscription see Free as current without a downgrade prompt' do
+  test 'accounts without a subscription see only the default Free plan as current' do
+    create(:plan, :free, name: 'Community')
     create(:plan, :free)
     login_as(create(:account))
-    get plan_account_path
-    assert_select '.pricing-table__card', text: /Free/ do
-      assert_select 'button[disabled]', text: 'Your current plan'
-      assert_select 'p', text: /downgrade/, count: 0
+    [plan_account_path, pricing_path].each do |path|
+      get path
+      assert_response :success
+      assert_select '.pricing-table__card', text: /Free/ do
+        assert_select 'button[disabled]', text: 'Your current plan'
+      end
+      assert_select '.pricing-table__card', text: /Community/ do
+        assert_select 'button[disabled]', count: 0
+      end
+      assert_select '.pricing-table__card p', text: /downgrade/, count: 0
+    end
+  end
+
+  test 'a missing period end distinguishes renewals from scheduled cancellations' do
+    login_as(@account)
+    @subscription.update!(current_period_end: nil)
+    get account_path
+    assert_select 'p', text: 'Next payment date unavailable.'
+
+    @subscription.update!(cancel_at_period_end: true)
+    [account_path, plan_account_path, billing_account_path].each do |path|
+      get path
+      assert_response :success
+      assert_select 'p', text: 'Subscription ends at the end of this billing period.'
+      assert_select 'p', text: /Next payment/, count: 0
     end
   end
 

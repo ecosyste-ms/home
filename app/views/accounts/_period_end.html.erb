@@ -5,4 +5,6 @@
   </p>
 <% elsif subscription&.canceling? %>
   <p class="small mb-0">Subscription ends at the end of this billing period.</p>
+<% elsif subscription && !subscription.plan.free? %>
+  <p class="small mb-0">Next payment date unavailable.</p>
 <% end %>
