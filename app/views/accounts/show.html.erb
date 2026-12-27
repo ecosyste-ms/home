@@ -24,8 +24,8 @@
       <div class="well p-3 mb-5">
         <h3><%= @account.plan_name %></h3>
       <% if @account.plan %>
-        <p class="mb-0"><strong><%= number_with_delimiter(@account.plan_requests) %> requests</strong> per hour at <strong>$<%= @account.plan_price %></strong> per month</p>
-        <p class="small mt-3 mb-0">Billed <%= @account.formatted_billing_period %></em></p>  
+        <p class="mb-0"><strong><%= number_with_delimiter(@account.plan_requests) %> requests</strong> per hour at <strong>$<%= @account.plan_price %></strong> per <%= @account.plan_billing_period %></p>
+        <p class="small mt-3 mb-0">Billed <%= @account.formatted_billing_period %></p>
       <% else %>
         <p class="mb-0"><strong><%= number_with_delimiter(@account.plan_requests) %> requests</strong> per hour</p>
       <% end %>
@@ -49,8 +49,8 @@
         <%= link_to 'View', billing_account_path, class: 'small' %>
       </div>
       <div class="well p-3 mb-5">
-        <% if @account.next_payment_date %>
-          <p><strong>Next invoice:</strong> <%= @account.next_payment_date.strftime('%d %B %Y') %></p>
+        <% if (subscription = @account.current_subscription) %>
+          <%= render 'period_end', subscription: subscription %>
         <% else %>
           <p><strong>Next invoice:</strong> You don&apos;t have an active subscription</p>
         <% end %>

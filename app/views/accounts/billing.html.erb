@@ -72,12 +72,7 @@
           <p class="small"><a href="<%= plan_account_path %>">Change plan</a></p>
           <hr />
 
-          <% if @account.next_payment_date.present? %>
-            <p class="small mb-0">
-              Next payment due
-              <strong><%= @account.next_payment_date.strftime('%b %d, %Y') %></strong>
-            </p>
-          <% end %>
+          <%= render 'period_end', subscription: @account.current_subscription %>
         </div>
       </div>
       <h2 class="h3 mt-4 mb-3">Billing history</h2>

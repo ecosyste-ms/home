@@ -10,8 +10,11 @@
 
     <div class="mt-2 mb-4">
       <div class="h4 text-primary-dark">
-        <%= plan.formatted_price %>
-        <% unless plan.free? %> per month <% end %>
+        <% if plan.free? %>
+          $0
+        <% else %>
+          <%= plan.formatted_price %> per <%= plan.billing_period %>
+        <% end %>
       </div>
       <% if show_usage %>
         <p class="small"><%= plan.formatted_requests %> requests per hour</p>
@@ -20,10 +23,10 @@
 
     <div class="mt-1 mb-4 mt-auto">
       <% if logged_in? %>
-        <% if current_account.plan == plan %>
+        <% current_plan = current_account.plan %>
+        <% if current_plan == plan || (current_plan.nil? && plan.free?) %>
           <button class="btn btn-outline-primary rounded-pill" disabled>Your current plan</button>
         <% elsif plan.free? %>
-          <p class="mb-1"><strong class="text-primary-dark">Your current plan</strong></p>
           <p class="text-muted small mb-0">Contact us to downgrade</p>
         <% else %>
           <%= link_to "Choose plan", checkout_path(plan), class: "btn btn-primary rounded-pill" %>
