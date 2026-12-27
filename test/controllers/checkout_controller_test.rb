@@ -94,10 +94,9 @@ class CheckoutControllerTest < ActionDispatch::IntegrationTest
     assert_redirected_to login_path
   end
 
-  test 'an immediately active checkout updates keys issued before purchase' do
+  def stub_active_checkout
     login_as(@account)
     post create_api_key_account_path
-    key = @account.api_keys.sole
     Stripe::Customer.stubs(:create).returns(Stripe::Customer.construct_from(id: 'cus_checkout'))
     Stripe::PaymentMethod.stubs(:attach).returns(Stripe::PaymentMethod.construct_from(
       id: 'pm_checkout', type: 'card', card: { brand: 'visa', last4: '4242', exp_month: 1, exp_year: 2030 }
@@ -107,13 +106,40 @@ class CheckoutControllerTest < ActionDispatch::IntegrationTest
       id: 'sub_checkout', status: 'active', cancel_at_period_end: false, latest_invoice: nil,
       items: { data: [{ current_period_start: Time.current.to_i, current_period_end: 1.month.from_now.to_i }] }
     ))
-    ApisixStubService.any_instance.expects(:update_consumer_rate_limit).with(
-      consumer_name: key.apisix_consumer_id, requests_per_hour: @plan.requests_per_hour
-    )
+  end
+
+  test 'an immediately active checkout updates keys issued before purchase' do
+    gateway = ApisixStubService.new
+    ApisixService.stubs(:for_environment).returns(gateway)
+    stub_active_checkout
+    key = @account.api_keys.sole
 
     post create_checkout_path(@plan), params: { payment_method_id: 'pm_checkout' }, as: :json
     assert_response :success
     assert_equal @plan, @account.plan
+    assert_equal @plan.requests_per_hour, gateway.get_consumer(key.apisix_consumer_id).dig('value', :plugins, :'limit-count', :count)
+  end
+
+  test 'a gateway outage does not fail checkout and the creation webhook retries the sync' do
+    gateway = ApisixStubService.new
+    ApisixService.stubs(:for_environment).returns(gateway)
+    stub_active_checkout
+    key = @account.api_keys.sole
+    gateway.stubs(:update_consumer_rate_limit).raises(ApisixStubService::ConnectionError.new('Offline'))
+    post create_checkout_path(@plan), params: { payment_method_id: 'pm_checkout' }, as: :json
+    assert_response :success
+    assert_equal @plan, @account.plan
+
+    gateway.unstub(:update_consumer_rate_limit)
+    event = Stripe::Event.construct_from(
+      id: 'evt_checkout', type: 'customer.subscription.created',
+      data: { object: { object: 'subscription', id: 'sub_checkout', status: 'active',
+                        cancel_at_period_end: false, items: { data: [] } } }
+    )
+    Stripe::Webhook.stubs(:construct_event).returns(event)
+    post '/webhooks/stripe', params: event.to_json, as: :json
+    assert_response :ok
+    assert_equal @plan.requests_per_hour, gateway.get_consumer(key.apisix_consumer_id).dig('value', :plugins, :'limit-count', :count)
   end
 
   test 'success renders page with plan info' do

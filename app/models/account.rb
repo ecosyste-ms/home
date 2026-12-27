@@ -35,8 +35,15 @@ class Account < ApplicationRecord
 
     gateway = ApisixService.for_environment
     limit = plan_requests
+    failures = []
     keys.find_each do |key|
-      gateway.update_consumer_rate_limit(consumer_name: key.apisix_consumer_id, requests_per_hour: limit)
+      updated = gateway.update_consumer_rate_limit(consumer_name: key.apisix_consumer_id, requests_per_hour: limit)
+      Rails.logger.warn "Missing APISIX consumer for API key #{key.id}" unless updated
+    rescue ApisixService::ApisixError, ApisixStubService::ApisixError => e
+      failures << "#{key.id} (#{e.class})"
+    end
+    if failures.any?
+      raise ApisixService::ApisixError, "Failed to update limits for API keys #{failures.join(', ')}"
     end
   end
 

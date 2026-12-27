@@ -12,13 +12,33 @@ class Subscription < ApplicationRecord
   scope :trialing, -> { where(status: 'trialing') }
   scope :current, -> { where(status: ['active', 'trialing']).order(created_at: :desc) }
 
-  after_save_commit :sync_plan_limits, if: :saved_change_to_plan_id?
+  after_save_commit :sync_plan_limits, if: :limits_changed?
+
+  def limits_changed?
+    was_current = %w[active trialing].include?(status_before_last_save)
+    current = active? || trialing?
+    was_current != current || (current && saved_change_to_plan_id?)
+  end
+
+  def apply_webhook(remote, event)
+    @processing_webhook = true
+    if event.event_type == 'customer.subscription.deleted'
+      update!(status: 'canceled', ended_at: Time.at(remote.ended_at || Time.current.to_i))
+    else
+      sync_from_stripe(remote)
+    end
+    if limits_changed? || event.failed? || ((active? || trialing?) && event.checkout_event?)
+      account.sync_api_key_limits
+    end
+  ensure
+    @processing_webhook = false
+  end
 
   def sync_plan_limits
-    account.sync_api_key_limits if active? || trialing?
-  rescue ApisixService::ApisixError, ApisixStubService::ApisixError => e
+    account.sync_api_key_limits unless @processing_webhook
+  rescue ApisixService::ApisixError => e
     # A gateway failure must not turn a completed payment into a failed checkout.
-    Rails.logger.error "Failed to sync API key limits for account #{account_id}: #{e.class}"
+    Rails.logger.error "Failed to sync API key limits for account #{account_id}: #{e.message}"
   end
 
   def trialing?

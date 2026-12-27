@@ -35,12 +35,8 @@ module Webhooks
       # Process the event
       begin
         case event.type
-        when 'customer.subscription.created'
-          handle_subscription_created(event.data.object)
-        when 'customer.subscription.updated'
-          handle_subscription_updated(event.data.object)
-        when 'customer.subscription.deleted'
-          handle_subscription_deleted(event.data.object)
+        when 'customer.subscription.created', 'customer.subscription.updated', 'customer.subscription.deleted'
+          handle_subscription(event, stripe_event)
         when 'invoice.payment_succeeded', 'invoice.payment_failed', 'invoice.finalized'
           handle_invoice(event.data.object)
         else
@@ -60,32 +56,16 @@ module Webhooks
       render json: { received: true }, status: :ok
     end
 
-    def handle_subscription_created(stripe_subscription)
-      stripe_subscription = fetch_object_if_needed(stripe_subscription, Stripe::Subscription)
-      update_subscription_from_stripe(stripe_subscription)
-    end
-
-    def handle_subscription_updated(stripe_subscription)
-      stripe_subscription = fetch_object_if_needed(stripe_subscription, Stripe::Subscription)
-      update_subscription_from_stripe(stripe_subscription)
-    end
-
-    def handle_subscription_deleted(stripe_subscription)
-      # Fetch full object if thin payload
-      stripe_subscription = fetch_object_if_needed(stripe_subscription, Stripe::Subscription)
-
-      subscription = Subscription.find_by(stripe_subscription_id: stripe_subscription.id)
-
-      if subscription
-        subscription.update!(
-          status: 'canceled',
-          ended_at: Time.at(stripe_subscription.ended_at || Time.current.to_i)
-        )
-        subscription.account.sync_api_key_limits
-        Rails.logger.info "[Stripe Webhook] Canceled subscription #{subscription.id}"
-      else
-        Rails.logger.warn "[Stripe Webhook] Subscription not found: #{stripe_subscription.id}"
+    def handle_subscription(event, stripe_event)
+      remote = fetch_object_if_needed(event.data.object, Stripe::Subscription)
+      subscription = Subscription.find_by(stripe_subscription_id: remote.id)
+      unless subscription
+        Rails.logger.warn "[Stripe Webhook] Subscription not found: #{remote.id}"
+        return
       end
+
+      subscription.apply_webhook(remote, stripe_event)
+      Rails.logger.info "[Stripe Webhook] Updated subscription #{subscription.id}"
     end
 
     def handle_invoice(stripe_invoice)
@@ -105,18 +85,6 @@ module Webhooks
       invoice.sync_from_stripe(stripe_invoice, subscription: subscription)
 
       Rails.logger.info "[Stripe Webhook] Synced invoice #{invoice.id} (#{invoice.status})"
-    end
-
-    def update_subscription_from_stripe(stripe_subscription)
-      subscription = Subscription.find_by(stripe_subscription_id: stripe_subscription.id)
-
-      if subscription
-        subscription.sync_from_stripe(stripe_subscription)
-        subscription.account.sync_api_key_limits
-        Rails.logger.info "[Stripe Webhook] Updated subscription #{subscription.id}"
-      else
-        Rails.logger.warn "[Stripe Webhook] Subscription not found: #{stripe_subscription.id}"
-      end
     end
 
     # Handle both thin and snapshot payloads
