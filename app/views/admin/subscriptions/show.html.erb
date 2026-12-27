@@ -1,0 +1,32 @@
+<div class="container mt-4">
+  <%= link_to 'All subscriptions', admin_subscriptions_path %>
+  <h1 class="my-4">Subscription <%= @subscription.id %></h1>
+
+  <dl class="row">
+    <dt class="col-sm-4">Account</dt>
+    <dd class="col-sm-8"><%= link_to @account.email, admin_account_path(@account) %></dd>
+
+    <dt class="col-sm-4">Plan</dt>
+    <dd class="col-sm-8"><%= link_to @subscription.plan.name, admin_plan_path(@subscription.plan) %></dd>
+
+    <dt class="col-sm-4">Price</dt>
+    <dd class="col-sm-8"><%= render 'price', plan: @subscription.plan %></dd>
+
+    <dt class="col-sm-4">Status</dt>
+    <dd class="col-sm-8">
+      <%= @subscription.status.humanize %>
+      <% if @subscription.canceling? && !@subscription.canceled? %>
+        (cancels at period end)
+      <% end %>
+    </dd>
+
+    <dt class="col-sm-4">Period start</dt>
+    <dd class="col-sm-8"><%= @subscription.current_period_start&.to_date || 'Unknown' %></dd>
+
+    <dt class="col-sm-4">Period end</dt>
+    <dd class="col-sm-8"><%= @subscription.current_period_end&.to_date || 'Unknown' %></dd>
+
+    <dt class="col-sm-4">Stripe subscription ID</dt>
+    <dd class="col-sm-8"><%= @subscription.stripe_subscription_id.presence || 'Not set' %></dd>
+  </dl>
+</div>

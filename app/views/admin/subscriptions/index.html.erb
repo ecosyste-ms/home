@@ -1,0 +1,40 @@
+<div class="container mt-4">
+  <%= link_to 'Admin Dashboard', admin_root_path %>
+  <h1 class="my-4"><%= params[:status].to_s.humanize %> Subscriptions</h1>
+
+  <p>
+    <%= link_to 'All subscriptions', admin_subscriptions_path %>
+    · <%= link_to 'Active subscriptions', admin_subscriptions_path(status: 'active') %>
+  </p>
+
+  <% if @subscriptions.any? %>
+    <div class="table-responsive">
+      <table class="table table-hover">
+        <thead>
+          <tr>
+            <th>Account</th>
+            <th>Plan</th>
+            <th>Price</th>
+            <th>Status</th>
+            <th>Period end</th>
+            <th></th>
+          </tr>
+        </thead>
+        <tbody>
+          <% @subscriptions.each do |subscription| %>
+            <tr>
+              <td><%= link_to subscription.account.email, admin_account_path(subscription.account) %></td>
+              <td><%= link_to subscription.plan.name, admin_plan_path(subscription.plan) %></td>
+              <td><%= render 'price', plan: subscription.plan %></td>
+              <td><%= subscription.status.humanize %></td>
+              <td><%= subscription.current_period_end&.to_date || 'Unknown' %></td>
+              <td><%= link_to 'View', admin_subscription_path(subscription), class: 'btn btn-sm btn-outline-primary' %></td>
+            </tr>
+          <% end %>
+        </tbody>
+      </table>
+    </div>
+  <% else %>
+    <p>No matching subscriptions.</p>
+  <% end %>
+</div>
