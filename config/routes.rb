@@ -40,6 +40,7 @@ Rails.application.routes.draw do
   get '/checkout/success', to: 'checkout#success', as: :checkout_success
   get '/checkout/:plan_id', to: 'checkout#new', as: :checkout
   post '/checkout/:plan_id', to: 'checkout#create', as: :create_checkout
+  patch '/checkout/:plan_id', to: 'checkout#update'
 
   # Stripe webhooks
   post '/webhooks/stripe', to: 'webhooks/stripe#create'

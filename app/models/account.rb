@@ -13,6 +13,12 @@ class Account < ApplicationRecord
   scope :suspended, -> { where(status: 'suspended') }
   scope :deleted, -> { where.not(deleted_at: nil) }
 
+  def billable_subscriptions
+    subscriptions.joins(:plan)
+      .where(status: %w[active trialing past_due unpaid])
+      .where('plans.price_cents > 0 OR subscriptions.stripe_subscription_id IS NOT NULL')
+  end
+
   def current_subscription
     subscriptions.where(status: ['active', 'trialing']).order(created_at: :desc).first
   end

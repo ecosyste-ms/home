@@ -237,7 +237,9 @@
 
       if (result.requires_action) {
         // Handle 3D Secure authentication
-        const {error: confirmError} = await stripe.confirmCardPayment(result.client_secret);
+        const {error: confirmError} = await stripe.confirmCardPayment(result.client_secret, {
+          payment_method: paymentMethod.id
+        });
 
         if (confirmError) {
           showMessage(confirmError.message, 'danger');

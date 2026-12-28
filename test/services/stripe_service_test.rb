@@ -85,16 +85,17 @@ class StripeServiceTest < ActiveSupport::TestCase
     subscription.stubs(:cancel_at_period_end).returns(false)
     subscription.stubs(:latest_invoice).returns(invoice)
 
-    @service.stubs(:create_or_retrieve_customer).returns(customer)
+    Stripe::Customer.expects(:create).returns(customer)
     Stripe::PaymentMethod.expects(:attach).with('pm_123', { customer: 'cus_123' }).returns(payment_method)
     Stripe::Customer.expects(:update).with('cus_123', invoice_settings: { default_payment_method: 'pm_123' })
-    Stripe::Subscription.expects(:create).with(
+    Stripe::Subscription.expects(:create).with({
       customer: 'cus_123',
       items: [{ price: 'price_123' }],
+      metadata: { checkout_account_id: @account.id },
       payment_behavior: 'default_incomplete',
       payment_settings: { save_default_payment_method: 'on_subscription' },
       expand: ['latest_invoice.confirmation_secret', 'items.data']
-    ).returns(subscription)
+    }, has_key(:idempotency_key)).returns(subscription)
 
     result = @service.create_subscription(plan: @plan, payment_method_id: 'pm_123')
 
@@ -145,7 +146,7 @@ class StripeServiceTest < ActiveSupport::TestCase
     subscription.stubs(:cancel_at_period_end).returns(false)
     subscription.stubs(:latest_invoice).returns(invoice)
 
-    @service.stubs(:create_or_retrieve_customer).returns(customer)
+    Stripe::Customer.expects(:create).returns(customer)
     Stripe::PaymentMethod.expects(:attach).with('pm_123', { customer: 'cus_123' }).returns(payment_method)
     Stripe::Customer.expects(:update).with('cus_123', invoice_settings: { default_payment_method: 'pm_123' })
     Stripe::Subscription.expects(:create).returns(subscription)
