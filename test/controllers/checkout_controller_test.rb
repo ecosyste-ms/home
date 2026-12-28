@@ -137,6 +137,7 @@ class CheckoutControllerTest < ActionDispatch::IntegrationTest
                         cancel_at_period_end: false, items: { data: [] } } }
     )
     Stripe::Webhook.stubs(:construct_event).returns(event)
+    Stripe::Subscription.stubs(:retrieve).with(event.data.object.id).returns(event.data.object)
     post '/webhooks/stripe', params: event.to_json, as: :json
     assert_response :ok
     assert_equal @plan.requests_per_hour, gateway.get_consumer(key.apisix_consumer_id).dig('value', :plugins, :'limit-count', :count)

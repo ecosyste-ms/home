@@ -35,6 +35,7 @@ module Webhooks
                           items: { data: [{ current_period_start: Time.current.to_i, current_period_end: 1.month.from_now.to_i }] } } }
       )
       Stripe::Webhook.stubs(:construct_event).returns(event)
+      Stripe::Subscription.stubs(:retrieve).with(event.data.object.id).returns(event.data.object)
       post '/webhooks/stripe', params: event.to_json, as: :json
       assert_response :internal_server_error
       assert @subscription.reload.active?
@@ -55,6 +56,7 @@ module Webhooks
                           items: { data: [{ current_period_start: Time.current.to_i, current_period_end: 2.months.from_now.to_i }] } } }
       )
       Stripe::Webhook.stubs(:construct_event).returns(event)
+      Stripe::Subscription.stubs(:retrieve).with(event.data.object.id).returns(event.data.object)
       post '/webhooks/stripe', params: event.to_json, as: :json
       assert_response :ok
       assert @subscription.reload.canceling?
