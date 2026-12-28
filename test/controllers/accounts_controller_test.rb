@@ -122,6 +122,35 @@ class AccountsControllerTest < ActionDispatch::IntegrationTest
     assert_select 'h2.h4', 'Payment method'
   end
 
+  test 'billing keeps the payment link available before an invoice has a due date' do
+    login_as(@account)
+    @account.update!(collection_method: 'send_invoice')
+    invoice = create(:invoice, account: @account, status: 'open', due_date: nil,
+                      amount_due_cents: 1250, hosted_invoice_url: 'https://example.com/invoice')
+
+    get billing_account_path
+    assert_response :success
+    assert_select 'p', text: /Invoice due/, count: 0
+    assert_select 'p', text: /Amount: \$12\.50/
+    assert_select 'a[href=?]', invoice.hosted_invoice_url, text: 'Pay Invoice'
+
+    invoice.update!(due_date: Date.new(2027, 1, 15))
+    get billing_account_path
+    assert_response :success
+    assert_select 'p', text: /Invoice due: Jan 15, 2027/
+  end
+
+  test 'billing shows a draft invoice without a payment link when no hosted URL is available' do
+    login_as(@account)
+    @account.update!(collection_method: 'send_invoice')
+    create(:invoice, account: @account, status: 'draft', due_date: nil, hosted_invoice_url: nil)
+
+    get billing_account_path
+    assert_response :success
+    assert_select '.alert-info', text: /Status: Draft/
+    assert_select 'a', text: 'Pay Invoice', count: 0
+  end
+
   test 'billing page shows empty billing history' do
     login_as(@account)
     get billing_account_path
