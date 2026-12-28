@@ -35,6 +35,24 @@ class Account < ApplicationRecord
     plan&.requests_per_hour || ENV.fetch('DEFAULT_REQUESTS_PER_HOUR', 300).to_i
   end
 
+  def sync_api_key_limits
+    keys = api_keys.active.where.not(apisix_consumer_id: [nil, ''])
+    return unless keys.exists?
+
+    gateway = ApisixService.for_environment
+    limit = plan_requests
+    failures = []
+    keys.find_each do |key|
+      updated = gateway.update_consumer_rate_limit(consumer_name: key.apisix_consumer_id, requests_per_hour: limit)
+      Rails.logger.warn "Missing APISIX consumer for API key #{key.id}" unless updated
+    rescue ApisixService::ApisixError, ApisixStubService::ApisixError => e
+      failures << "#{key.id} (#{e.class})"
+    end
+    if failures.any?
+      raise ApisixService::ApisixError, "Failed to update limits for API keys #{failures.join(', ')}"
+    end
+  end
+
   def plan_price
     plan&.price_dollars || 0
   end

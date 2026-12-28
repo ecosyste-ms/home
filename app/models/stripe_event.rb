@@ -21,6 +21,23 @@ class StripeEvent < ApplicationRecord
     status == 'failed'
   end
 
+  def checkout_event?
+    return false if processed?
+
+    # Checkout may already have committed the plan before a gateway error.
+    return true if event_type == 'customer.subscription.created'
+
+    previous = item_price_id(data.dig('data', 'previous_attributes'))
+    previous.present? && previous != item_price_id(data.dig('data', 'object'))
+  end
+
+  def item_price_id(attributes)
+    return unless attributes.is_a?(Hash)
+
+    price = attributes.dig('items', 'data', 0, 'price')
+    price.is_a?(Hash) ? price['id'] : price
+  end
+
   def mark_as_processed!
     update!(status: 'processed', processed_at: Time.current)
   end

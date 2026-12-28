@@ -1,4 +1,10 @@
 class ApisixService
+  def self.for_environment
+    return ApisixStubService.new if Rails.env.development? || Rails.env.test?
+
+    new
+  end
+
   class ApisixError < StandardError; end
   class ConnectionError < ApisixError; end
   class ApiError < ApisixError; end
@@ -87,6 +93,8 @@ class ApisixService
     return nil unless existing
 
     plugins = existing.dig("value", "plugins") || {}
+    return consumer_name if plugins.dig("limit-count", "count") == requests_per_hour
+
     plugins["limit-count"] = {
       count: requests_per_hour,
       time_window: 3600,

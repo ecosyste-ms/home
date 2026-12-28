@@ -45,7 +45,7 @@ class AccountsController < ApplicationController
     Rails.logger.info "[API Key Creation] Generated key with prefix=#{api_key.key_prefix}"
 
     # Create consumer in APISIX first
-    apisix_service = apisix_service_for_env
+    apisix_service = ApisixService.for_environment
     Rails.logger.info "[API Key Creation] Calling APISIX to create consumer with prefix=#{api_key.key_prefix}, rate_limit=#{@account.plan_requests}"
     consumer_id = apisix_service.create_consumer(
       consumer_name: api_key.key_prefix,
@@ -83,7 +83,7 @@ class AccountsController < ApplicationController
 
     # Delete from APISIX first
     if api_key.apisix_consumer_id.present?
-      apisix_service = apisix_service_for_env
+      apisix_service = ApisixService.for_environment
       apisix_service.delete_consumer(consumer_name: api_key.apisix_consumer_id)
     end
 
@@ -149,13 +149,5 @@ class AccountsController < ApplicationController
 
   def account_params
     params.require(:account).permit(:name, :email, :show_profile_picture)
-  end
-
-  def apisix_service_for_env
-    if Rails.env.development? || Rails.env.test?
-      ApisixStubService.new
-    else
-      ApisixService.new
-    end
   end
 end
