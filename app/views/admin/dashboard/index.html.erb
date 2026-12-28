@@ -14,7 +14,7 @@
       <div class="card">
         <div class="card-body">
           <h5 class="card-title text-muted">Active Subscriptions</h5>
-          <p class="display-4"><%= @total_subscriptions %></p>
+          <p class="display-4"><%= link_to @total_subscriptions, admin_subscriptions_path(status: "active") %></p>
         </div>
       </div>
     </div>
