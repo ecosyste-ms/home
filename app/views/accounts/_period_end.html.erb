@@ -1,0 +1,10 @@
+<% if subscription&.current_period_end %>
+  <p class="small mb-0">
+    <%= subscription.canceling? ? 'Subscription ends' : 'Next payment due' %>
+    <strong><%= subscription.current_period_end.strftime('%b %d, %Y') %></strong>
+  </p>
+<% elsif subscription&.canceling? %>
+  <p class="small mb-0">Subscription ends at the end of this billing period.</p>
+<% elsif subscription && !subscription.plan.free? %>
+  <p class="small mb-0">Next payment date unavailable.</p>
+<% end %>

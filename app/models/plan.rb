@@ -37,6 +37,10 @@ class Plan < ApplicationRecord
     price_cents.zero?
   end
 
+  def default_free?
+    slug == 'free' && free? && active? && public?
+  end
+
   def formatted_price
     return 'Free' if free?
     "$#{price_dollars.to_i}"

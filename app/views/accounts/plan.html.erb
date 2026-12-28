@@ -15,9 +15,7 @@
             <div>
               <h3 class="h4"><%= @account.plan_name %></h3>
               <p class="small mb-2"><strong><%= number_with_delimiter(@account.plan_requests) %> requests</strong> per hour at <strong>$<%= @account.plan_price.to_i %></strong> per <%= @account.plan_billing_period %></p>
-              <% if @account.next_payment_date %>
-                <p class="small text-muted mb-0">Next payment due <strong><%= @account.next_payment_date.strftime('%b %d, %Y') %></strong></p>
-              <% end %>
+              <%= render 'period_end', subscription: @account.current_subscription %>
             </div>
             <span class="badge bg-primary">Current</span>
           </div>

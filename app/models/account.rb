@@ -70,10 +70,6 @@ class Account < ApplicationRecord
     end
   end
 
-  def next_payment_date
-    current_subscription&.current_period_end
-  end
-
   def pending_invoice
     invoices.where(status: ['draft', 'open']).order(due_date: :asc).first
   end
