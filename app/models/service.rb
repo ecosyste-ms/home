@@ -9,17 +9,17 @@ class Service
           {
             name: 'Packages',
             url: 'https://packages.ecosyste.ms',
-            description: 'Metadata for 18.4m packages across 134 sources'
+            description: 'Metadata for 20.9m packages across 166 sources'
           },
           {
             name: 'Repositories',
             url: 'https://repos.ecosyste.ms',
-            description: 'Metadata for 362m repositories across 2.04k sources'
+            description: 'Metadata for 363m repositories across 2.04k sources'
           },
           {
             name: 'Advisories',
             url: 'https://advisories.ecosyste.ms',
-            description: 'Metadata for 277k security advisories across 12 languages'
+            description: 'Metadata for 324k security advisories across 12 languages'
           }
         ]
       },
@@ -83,22 +83,22 @@ class Service
           {
             name: 'Commits',
             url: 'https://commits.ecosyste.ms',
-            description: '1.59 billion commits across 8.98 million repositories',
+            description: '1.75 billion commits across 9.2 million repositories',
           },
           {
             name: 'Issues',
             url: 'https://issues.ecosyste.ms',
-            description: '51.3 million issues and 153 million pull requests across 18.7 million repositories',
+            description: '54.6 million issues and 157 million pull requests across 18.8 million repositories',
           },
           {
             name: 'Sponsors',
             url: 'https://sponsors.ecosyste.ms',
-            description: '44k maintainers and 196k sponsors on GitHub Sponsors',
+            description: '45.5k maintainers and 200k sponsors on GitHub Sponsors',
           },
           {
             name: 'Docker',
             url: 'https://docker.ecosyste.ms',
-            description: '721k Docker images and their dependencies from Docker Hub',
+            description: '732k Docker images and their dependencies from Docker Hub',
           },
           {
             name: 'Open Collective',
@@ -108,7 +108,7 @@ class Service
           {
             name: 'Dependabot',
             url: 'https://dependabot.ecosyste.ms',
-            description: '10.7 million pull requests opened by Dependabot',
+            description: '11.1 million pull requests opened by Dependabot',
           },
         ]
       },
